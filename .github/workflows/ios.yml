@@ -1,0 +1,93 @@
+name: ios
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Source commit SHA to test (empty = main HEAD)
+        default: ''
+      speech_spike:
+        description: Also run the speech voice listing (feasibility check 3)
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  ios-simulator:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      WANTED_SHA: ${{ inputs.sha }}
+    steps:
+      - name: Clone source from private host
+        env:
+          HOST: ${{ secrets.FORGEJO_HOST }}
+          TOKEN: ${{ secrets.FORGEJO_CLONE_TOKEN }}
+        run: |
+          set -eu
+          AUTH=$(printf 'oauth2:%s' "$TOKEN" | base64)
+          echo "::add-mask::$AUTH"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --branch main "https://${HOST}/hiten/riseandstar.git" src
+          if [ -n "$WANTED_SHA" ]; then git -C src checkout --quiet "$WANTED_SHA"; fi
+          echo "Testing $(git -C src rev-parse HEAD)"
+          ! grep -rq "AUTHORIZATION" src/.git/config
+
+      - name: Install Flutter
+        run: |
+          git clone -q --depth 1 -b 3.47.8 https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" --version
+          xcodebuild -version
+
+      - name: Build for the simulator
+        working-directory: src/app
+        run: flutter build ios --simulator --debug --no-codesign
+
+      - name: Boot an iPad simulator and install the app
+        run: |
+          set -eu
+          xcrun simctl list devices available -j > devices.json
+          read -r UDID NAME RUNTIME < <(python3 - <<'PY'
+          import json
+          groups = json.load(open('devices.json'))['devices']
+          ios = [(d, runtime) for runtime, devices in groups.items() if 'iOS' in runtime for d in devices if d.get('isAvailable')]
+          ipads = [pair for pair in ios if 'iPad' in pair[0]['name']]
+          device, runtime = (ipads or ios)[0]
+          print(device['udid'], device['name'].replace(' ', '_'), runtime.rsplit('.', 1)[-1])
+          PY
+          )
+          echo "Simulator: $NAME on $RUNTIME ($UDID)"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" src/app/build/ios/iphonesimulator/Runner.app
+
+      - name: Install Maestro
+        run: |
+          export MAESTRO_VERSION=2.6.0
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Smoke flow
+        run: maestro --device "$UDID" test -e APP_ID=com.riseandstar.app src/app/.maestro
+
+      - name: Speech voice listing
+        if: ${{ inputs.speech_spike }}
+        working-directory: src/app
+        run: |
+          set -eu
+          test -f spikes/speech_spike.dart
+          flutter build ios --simulator --debug --no-codesign -t spikes/speech_spike.dart
+          xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch --console-pty "$UDID" com.riseandstar.app > speech-raw.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if grep -c 'SPEECH-SPIKE-END' speech-raw.log >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          sed -n '/SPEECH-SPIKE-BEGIN/,/SPEECH-SPIKE-END/p' speech-raw.log | sed -E 's/^flutter: //' > speech.log
+          cat speech.log
+          grep -c 'SPEECH-SPIKE-END' speech.log

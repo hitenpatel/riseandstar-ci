@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Runs inside the Android emulator step of android.yml.
+set -euo pipefail
+echo "Emulator: $(adb shell getprop ro.product.model | tr -d '\r') on Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
+adb install -r -g "$RUNNER_TEMP/app-debug.apk"
+maestro test -e APP_ID="$APP_ID" src/app/.maestro
+if [ "${SPEECH:-false}" = "true" ]; then
+  adb uninstall "$APP_ID" >/dev/null 2>&1 || true
+  adb install -r -g "$RUNNER_TEMP/speech-spike.apk"
+  adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null
+  log=""
+  for _ in $(seq 1 30); do
+    sleep 2
+    pid="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' || true)"
+    [ -n "$pid" ] || continue
+    log="$(adb logcat -d --pid="$pid" -s flutter 2>/dev/null || true)"
+    case "$log" in *SPEECH-SPIKE-END*) break ;; esac
+  done
+  printf '%s\n' "$log" | sed -n '/SPEECH-SPIKE-BEGIN/,/SPEECH-SPIKE-END/p' | sed -E 's/^.*flutter *: //'
+  case "$log" in *SPEECH-SPIKE-END*) ;; *) echo "speech output not found" >&2; exit 1 ;; esac
+fi
