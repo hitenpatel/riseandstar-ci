@@ -3,7 +3,15 @@
 set -euo pipefail
 echo "Emulator: $(adb shell getprop ro.product.model | tr -d '\r') on Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
 adb install -r -g "$RUNNER_TEMP/app-debug.apk"
-maestro test -e APP_ID="$APP_ID" src/app/.maestro
+adb shell pm list packages riseandstar
+if ! maestro test -e APP_ID="$APP_ID" src/app/.maestro; then
+  echo "::group::diagnostics"
+  maestro hierarchy || true
+  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+  adb logcat -d -t 300 || true
+  echo "::endgroup::"
+  exit 1
+fi
 if [ "${SPEECH:-false}" = "true" ]; then
   adb uninstall "$APP_ID" >/dev/null 2>&1 || true
   adb install -r -g "$RUNNER_TEMP/speech-spike.apk"
