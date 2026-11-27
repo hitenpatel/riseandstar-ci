@@ -19,6 +19,7 @@ fi
 if [ "${SPEECH:-false}" = "true" ]; then
   adb uninstall "$APP_ID" >/dev/null 2>&1 || true
   adb install -r -g "$RUNNER_TEMP/speech-spike.apk"
+  adb logcat -G 16M || true
   adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null
   log=""
   for _ in $(seq 1 30); do

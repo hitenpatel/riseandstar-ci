@@ -83,11 +83,15 @@ jobs:
           test -f spikes/speech_spike.dart
           flutter build ios --simulator --debug --no-codesign -t spikes/speech_spike.dart
           xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
-          xcrun simctl launch --console-pty "$UDID" com.riseandstar.app > speech-raw.log 2>&1 &
+          xcrun simctl spawn "$UDID" log stream --style compact --level debug --predicate 'process == "Runner"' > speech-raw.log 2>&1 &
+          LOGPID=$!
+          sleep 3
+          xcrun simctl launch --terminate-running-process "$UDID" com.riseandstar.app
           for _ in $(seq 1 30); do
             if grep -c 'SPEECH-SPIKE-END' speech-raw.log >/dev/null 2>&1; then break; fi
             sleep 2
           done
-          sed -n '/SPEECH-SPIKE-BEGIN/,/SPEECH-SPIKE-END/p' speech-raw.log | sed -E 's/^flutter: //' > speech.log
+          kill "$LOGPID" || true
+          tr -d '\r' < speech-raw.log | sed -n '/SPEECH-SPIKE-BEGIN/,/SPEECH-SPIKE-END/p' | sed -E 's/^.*(SPEECH-SPIKE-|engines:|en-GB available:|languages:|voices:|voice: )/\1/' > speech.log
           cat speech.log
           grep -c 'SPEECH-SPIKE-END' speech.log
