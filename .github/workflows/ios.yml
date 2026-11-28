@@ -78,6 +78,9 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: Smoke flow
+        env:
+          # The XCUITest driver has twice missed Maestro's default start-up limit on a busy runner.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
         run: maestro --device "$UDID" test -e APP_ID=com.riseandstar.app src/app/.maestro
 
       - name: Speech voice listing
