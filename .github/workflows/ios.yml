@@ -81,7 +81,19 @@ jobs:
         env:
           # The XCUITest driver has twice missed Maestro's default start-up limit on a busy runner.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
-        run: maestro --device "$UDID" test -e APP_ID=com.riseandstar.app src/app/.maestro
+        run: |
+          set +e
+          maestro --device "$UDID" test -e APP_ID=com.riseandstar.app src/app/.maestro
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::group::diagnostics"
+            maestro --device "$UDID" hierarchy || true
+            # The app's own log lines (Flutter print goes to unified logging on iOS).
+            xcrun simctl spawn "$UDID" log show --last 10m --style compact \
+              --predicate 'process == "Runner"' 2>/dev/null | tail -n 200 || true
+            echo "::endgroup::"
+          fi
+          exit "$status"
 
       - name: Speech voice listing
         if: ${{ inputs.speech_spike }}
