@@ -45,7 +45,7 @@ jobs:
 
       - name: Build for the simulator
         working-directory: src/app
-        run: flutter build ios --simulator --debug --no-codesign
+        run: flutter build ios --simulator --debug
 
       - name: Boot an iPad simulator and install the app
         run: |
