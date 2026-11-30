@@ -91,6 +91,10 @@ jobs:
             # The app's own log lines (Flutter print goes to unified logging on iOS).
             xcrun simctl spawn "$UDID" log show --last 10m --style compact \
               --predicate 'process == "Runner"' 2>/dev/null | tail -n 200 || true
+            # Crash reports from the app, if it crashed during a flow.
+            for f in $(ls -t "$HOME"/Library/Logs/DiagnosticReports/Runner* 2>/dev/null | head -n 2); do
+              echo "--- $f"; head -n 120 "$f"
+            done
             echo "::endgroup::"
           fi
           exit "$status"
