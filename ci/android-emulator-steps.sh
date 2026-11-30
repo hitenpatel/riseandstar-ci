@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Runs inside the Android emulator step of android.yml.
+# Runs inside the Android emulator step of android.yml and android-release.yml.
+# APK is the file to install (default: the debug build); APP_ID is its package name.
 set -euo pipefail
 echo "Emulator: $(adb shell getprop ro.product.model | tr -d '\r') on Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
 # A freshly booted CI emulator is slow: keep ANR dialogs from covering the app and let the launcher settle.
 adb shell settings put global hide_error_dialogs 1
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null || true
 sleep 45
-adb install -r -g "$RUNNER_TEMP/app-debug.apk"
+adb install -r -g "${APK:-$RUNNER_TEMP/app-debug.apk}"
 adb shell pm list packages riseandstar
 if ! maestro test -e APP_ID="$APP_ID" src/app/.maestro; then
   echo "::group::diagnostics"
